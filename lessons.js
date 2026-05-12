@@ -296,48 +296,48 @@ export function evolveThresholds(perfData, config) {
   const changes   = {};
   const rationale = {};
 
-  // ── 1. maxVolatility ─────────────────────────────────────────
-  // If losers tend to cluster at higher volatility → tighten the ceiling.
-  // If winners span higher volatility safely → we can loosen a bit.
+  // ── 1. maxBinStep ───────────────────────────────────────────
+  // If losers tend to cluster at higher bin steps → tighten the ceiling.
+  // If winners span higher bin steps safely → we can loosen a bit.
   {
-    const winnerVols = winners.map((p) => p.volatility).filter(isFiniteNum);
-    const loserVols  = losers.map((p) => p.volatility).filter(isFiniteNum);
-    const current    = config.screening.maxVolatility;
+    const winnerBins = winners.map((p) => p.bin_step).filter(isFiniteNum);
+    const loserBins  = losers.map((p) => p.bin_step).filter(isFiniteNum);
+    const current    = config.screening.maxBinStep;
 
-    if (loserVols.length >= 2) {
-      // 25th percentile of loser volatilities — this is where things start going wrong
-      const loserP25 = percentile(loserVols, 25);
+    if (loserBins.length >= 2) {
+      // 25th percentile of loser bin steps — this is where things start going wrong
+      const loserP25 = percentile(loserBins, 25);
       if (loserP25 < current) {
         // Tighten: new ceiling = loserP25 + a small buffer
         const target  = loserP25 * 1.15;
-        const newVal  = clamp(nudge(current, target, MAX_CHANGE_PER_STEP), 1.0, 20.0);
-        const rounded = Number(newVal.toFixed(1));
+        const newVal  = clamp(nudge(current, target, MAX_CHANGE_PER_STEP), 20, 200);
+        const rounded = Math.round(newVal);
         if (rounded < current) {
-          changes.maxVolatility = rounded;
-          rationale.maxVolatility = `Losers clustered at volatility ~${loserP25.toFixed(1)} — tightened from ${current} → ${rounded}`;
+          changes.maxBinStep = rounded;
+          rationale.maxBinStep = `Losers clustered at bin_step ~${loserP25.toFixed(0)} — tightened from ${current} → ${rounded}`;
         }
       }
-    } else if (winnerVols.length >= 3 && losers.length === 0) {
+    } else if (winnerBins.length >= 3 && losers.length === 0) {
       // All winners so far — loosen conservatively so we don't miss good pools
-      const winnerP75 = percentile(winnerVols, 75);
+      const winnerP75 = percentile(winnerBins, 75);
       if (winnerP75 > current * 1.1) {
         const target  = winnerP75 * 1.1;
-        const newVal  = clamp(nudge(current, target, MAX_CHANGE_PER_STEP), 1.0, 20.0);
-        const rounded = Number(newVal.toFixed(1));
+        const newVal  = clamp(nudge(current, target, MAX_CHANGE_PER_STEP), 20, 200);
+        const rounded = Math.round(newVal);
         if (rounded > current) {
-          changes.maxVolatility = rounded;
-          rationale.maxVolatility = `All ${winners.length} positions profitable — loosened from ${current} → ${rounded}`;
+          changes.maxBinStep = rounded;
+          rationale.maxBinStep = `All ${winners.length} positions profitable — loosened from ${current} → ${rounded}`;
         }
       }
     }
   }
 
-  // ── 2. minFeeTvlRatio ─────────────────────────────────────────
+  // ── 2. minFeeActiveTvlRatio ─────────────────────────────────
   // Raise the floor if low-fee pools consistently underperform.
   {
     const winnerFees = winners.map((p) => p.fee_tvl_ratio).filter(isFiniteNum);
     const loserFees  = losers.map((p) => p.fee_tvl_ratio).filter(isFiniteNum);
-    const current    = config.screening.minFeeTvlRatio;
+    const current    = config.screening.minFeeActiveTvlRatio;
 
     if (winnerFees.length >= 2) {
       // Minimum fee/TVL among winners — we know pools below this don't work for us
@@ -347,8 +347,8 @@ export function evolveThresholds(perfData, config) {
         const newVal  = clamp(nudge(current, target, MAX_CHANGE_PER_STEP), 0.05, 10.0);
         const rounded = Number(newVal.toFixed(2));
         if (rounded > current) {
-          changes.minFeeTvlRatio = rounded;
-          rationale.minFeeTvlRatio = `Lowest winner fee_tvl=${minWinnerFee.toFixed(2)} — raised floor from ${current} → ${rounded}`;
+          changes.minFeeActiveTvlRatio = rounded;
+          rationale.minFeeActiveTvlRatio = `Lowest winner fee_tvl=${minWinnerFee.toFixed(2)} — raised floor from ${current} → ${rounded}`;
         }
       }
     }
@@ -363,9 +363,9 @@ export function evolveThresholds(perfData, config) {
           const target  = maxLoserFee * 1.2;
           const newVal  = clamp(nudge(current, target, MAX_CHANGE_PER_STEP), 0.05, 10.0);
           const rounded = Number(newVal.toFixed(2));
-          if (rounded > current && !changes.minFeeTvlRatio) {
-            changes.minFeeTvlRatio = rounded;
-            rationale.minFeeTvlRatio = `Losers had fee_tvl<=${maxLoserFee.toFixed(2)}, winners higher — raised floor from ${current} → ${rounded}`;
+          if (rounded > current && !changes.minFeeActiveTvlRatio) {
+            changes.minFeeActiveTvlRatio = rounded;
+            rationale.minFeeActiveTvlRatio = `Losers had fee_tvl<=${maxLoserFee.toFixed(2)}, winners higher — raised floor from ${current} → ${rounded}`;
           }
         }
       }
@@ -396,6 +396,50 @@ export function evolveThresholds(perfData, config) {
     }
   }
 
+  // ── 4. minHolders ───────────────────────────────────────────────
+  // If losers have lower holders than winners, raise the floor.
+  {
+    const winnerHolders = winners.map((p) => p.holders).filter(isFiniteNum);
+    const loserHolders  = losers.map((p) => p.holders).filter(isFiniteNum);
+    const current       = config.screening.minHolders;
+
+    if (loserHolders.length >= 2 && winnerHolders.length >= 1) {
+      const avgLoserHolders  = avg(loserHolders);
+      const avgWinnerHolders = avg(winnerHolders);
+      if (avgWinnerHolders > avgLoserHolders * 1.2) {
+        const minWinnerHolders = Math.min(...winnerHolders);
+        const target = Math.max(minWinnerHolders * 0.9, current);
+        const newVal = clamp(Math.round(nudge(current, target, MAX_CHANGE_PER_STEP)), 200, 5000);
+        if (newVal > current) {
+          changes.minHolders = newVal;
+          rationale.minHolders = `Winner avg holders ${avgWinnerHolders.toFixed(0)} vs loser avg ${avgLoserHolders.toFixed(0)} — raised from ${current} → ${newVal}`;
+        }
+      }
+    }
+  }
+
+  // ── 5. minTokenFeesSol ──────────────────────────────────────────
+  // If losers tend to have lower token fees (indicates bundled/scam), raise the floor.
+  {
+    const winnerTokenFees = winners.map((p) => p.token_fees_sol).filter(isFiniteNum);
+    const loserTokenFees  = losers.map((p) => p.token_fees_sol).filter(isFiniteNum);
+    const current         = config.screening.minTokenFeesSol;
+
+    if (loserTokenFees.length >= 2 && winnerTokenFees.length >= 1) {
+      const avgLoserFees  = avg(loserTokenFees);
+      const avgWinnerFees = avg(winnerTokenFees);
+      if (avgWinnerFees > avgLoserFees * 1.2) {
+        const minWinnerFees = Math.min(...winnerTokenFees);
+        const target = Math.max(minWinnerFees * 0.85, current);
+        const newVal = clamp(Math.round(nudge(current, target, MAX_CHANGE_PER_STEP)), 10, 100);
+        if (newVal > current) {
+          changes.minTokenFeesSol = newVal;
+          rationale.minTokenFeesSol = `Winner avg token_fees ${avgWinnerFees.toFixed(0)} vs loser avg ${avgLoserFees.toFixed(0)} — raised from ${current} → ${newVal}`;
+        }
+      }
+    }
+  }
+
   if (Object.keys(changes).length === 0) return { changes: {}, rationale: {} };
 
   // ── Persist changes to user-config.json ───────────────────────
@@ -412,9 +456,11 @@ export function evolveThresholds(perfData, config) {
 
   // Apply to live config object immediately
   const s = config.screening;
-  if (changes.maxVolatility    != null) s.maxVolatility    = changes.maxVolatility;
-  if (changes.minFeeTvlRatio   != null) s.minFeeTvlRatio   = changes.minFeeTvlRatio;
-  if (changes.minOrganic       != null) s.minOrganic       = changes.minOrganic;
+  if (changes.maxBinStep          != null) s.maxBinStep          = changes.maxBinStep;
+  if (changes.minFeeActiveTvlRatio != null) s.minFeeActiveTvlRatio = changes.minFeeActiveTvlRatio;
+  if (changes.minOrganic          != null) s.minOrganic          = changes.minOrganic;
+  if (changes.minHolders          != null) s.minHolders          = changes.minHolders;
+  if (changes.minTokenFeesSol     != null) s.minTokenFeesSol     = changes.minTokenFeesSol;
 
   // Log a lesson summarizing the evolution
   const data = load();
