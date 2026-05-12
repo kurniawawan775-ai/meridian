@@ -1,3 +1,8 @@
+// Conviction scoring evaluates deploy-time signal quality for position sizing.
+// It is intentionally distinct from scoreCandidate() in screening.js which ranks
+// candidates for selection. A pool may rank high (good for the portfolio) but have
+// moderate conviction (deserves average sizing).
+
 import { getPoolMemory } from "./pool-memory.js";
 
 /**

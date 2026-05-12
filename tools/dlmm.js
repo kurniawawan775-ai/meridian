@@ -29,6 +29,7 @@ import { normalizeMint } from "./wallet.js";
 import { appendDecision } from "../decision-log.js";
 import { agentMeridianJson, getAgentIdForRequests, getAgentMeridianHeaders } from "./agent-meridian.js";
 import { getStagedSignals } from "../signal-tracker.js";
+import { computeConvictionScore, computeConvictionMultiplier } from "../conviction-scorer.js";
 
 // ─── Lazy SDK loader ───────────────────────────────────────────
 // @meteora-ag/dlmm → @coral-xyz/anchor uses CJS directory imports
@@ -466,6 +467,7 @@ export async function deployPosition({
   fee_tvl_ratio,
   organic_score,
   initial_value_usd,
+  entry_volume,
 }) {
   pool_address = normalizeMint(pool_address);
   const activeStrategy = strategy || config.strategy.strategy;
@@ -531,7 +533,7 @@ export async function deployPosition({
     amount_y == null && amount_sol == null
       ? computeDeployAmount((await getWalletBalances()).sol)
       : 0;
-  const finalAmountY = Number(amount_y ?? amount_sol ?? fallbackAmountY);
+  let finalAmountY = Number(amount_y ?? amount_sol ?? fallbackAmountY);
   const finalAmountX = Number(amount_x ?? 0);
   if (!Number.isFinite(finalAmountY) || !Number.isFinite(finalAmountX) || finalAmountY < 0 || finalAmountX < 0) {
     throw new Error("Invalid deploy amount: amount_x and amount_y must be valid non-negative numbers.");
@@ -541,6 +543,30 @@ export async function deployPosition({
   }
   if (finalAmountY <= 0) {
     throw new Error("Invalid deploy amount: provide a positive amount_y/amount_sol.");
+  }
+
+  // Apply conviction-based position sizing multiplier
+  let convictionScore = null;
+  if (config.management.convictionSizing?.enabled) {
+    const candidateData = {
+      fee_active_tvl_ratio: fee_tvl_ratio,
+      organic_score,
+      volatility: normalizedVolatility,
+      smart_wallets_present: false,
+      holders: 0,
+      volume_window: 0,
+      tvl: 0,
+      pool: pool_address,
+      is_pvp: false,
+    };
+    convictionScore = computeConvictionScore(candidateData);
+    const multiplier = computeConvictionMultiplier(convictionScore, config.management.convictionSizing);
+    finalAmountY = parseFloat((finalAmountY * multiplier).toFixed(4));
+    log("deploy", `Conviction score: ${convictionScore.toFixed(3)}, multiplier: ${multiplier.toFixed(2)}x, adjusted amount: ${finalAmountY} SOL`);
+    // Re-validate after scaling
+    if (finalAmountY <= 0) {
+      throw new Error("Invalid deploy amount after conviction sizing: amount is zero or negative.");
+    }
   }
   const isSingleSidedSol = finalAmountX <= 0 && finalAmountY > 0;
   if (isSingleSidedSol && (Number(bins_above ?? 0) > 0 || Number(upside_pct ?? 0) > 0)) {
@@ -700,6 +726,7 @@ export async function deployPosition({
           active_bin: activeBin.binId,
           initial_value_usd,
           signal_snapshot: signalSnapshot,
+          entry_volume: entry_volume ?? null,
         });
       }
 
@@ -836,6 +863,7 @@ export async function deployPosition({
       active_bin: activeBin.binId,
       initial_value_usd,
       signal_snapshot: signalSnapshot,
+      entry_volume: entry_volume ?? null,
     });
 
     appendDecision({

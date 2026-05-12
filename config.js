@@ -234,7 +234,10 @@ export function computeDeployAmount(walletSol, convictionMultiplier = 1.0) {
   const deployable = Math.max(0, walletSol - reserve);
   const dynamic    = deployable * pct;
   const result     = Math.min(ceil, Math.max(floor, dynamic)) * convictionMultiplier;
-  return parseFloat(Math.min(ceil, Math.max(floor, result)).toFixed(2));
+  // When conviction is low, allow the floor to scale down proportionally
+  // (down to ~75% of floor at minimum conviction) to enable undersizing.
+  const adjustedFloor = floor * Math.min(1.0, convictionMultiplier * 1.5);
+  return parseFloat(Math.min(ceil, Math.max(adjustedFloor, result)).toFixed(2));
 }
 
 /**
