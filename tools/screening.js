@@ -5,6 +5,7 @@ import { log } from "../logger.js";
 import { isBaseMintOnCooldown, isPoolOnCooldown } from "../pool-memory.js";
 import { confirmIndicatorPreset } from "./chart-indicators.js";
 import { getAgentMeridianBase, getAgentMeridianHeaders } from "./agent-meridian.js";
+import { computeConvictionScore } from "../conviction-scorer.js";
 
 const DATAPI_JUP = "https://datapi.jup.ag/v1";
 
@@ -697,6 +698,11 @@ export async function getTopCandidates({ limit = 10 } = {}) {
     if (eligible.length < before) {
       log("screening", `Indicator confirmation removed ${before - eligible.length} candidate(s)`);
     }
+  }
+
+  // Attach conviction scores to each eligible candidate
+  for (const candidate of eligible) {
+    candidate.conviction_score = computeConvictionScore(candidate);
   }
 
   return {

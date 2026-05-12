@@ -119,6 +119,12 @@ export const config = {
     pnlSanityMaxDiffPct:   u.pnlSanityMaxDiffPct   ?? 5,    // max allowed diff between reported and derived pnl % before ignoring a tick
     // SOL mode — positions, PnL, and balances reported in SOL instead of USD
     solMode:               u.solMode               ?? false,
+    // Conviction-based dynamic sizing
+    convictionSizing: {
+      enabled:       u.convictionSizingEnabled   ?? true,
+      minMultiplier: u.convictionMinMultiplier    ?? 0.5,
+      maxMultiplier: u.convictionMaxMultiplier    ?? 1.5,
+    },
   },
 
   // ─── Strategy Mapping ───────────────────
@@ -217,15 +223,15 @@ export const config = {
  *   3.0 SOL wallet → 0.98 SOL deploy
  *   4.0 SOL wallet → 1.33 SOL deploy
  */
-export function computeDeployAmount(walletSol) {
+export function computeDeployAmount(walletSol, convictionMultiplier = 1.0) {
   const reserve  = config.management.gasReserve      ?? 0.2;
   const pct      = config.management.positionSizePct ?? 0.35;
   const floor    = config.management.deployAmountSol;
   const ceil     = config.risk.maxDeployAmount;
   const deployable = Math.max(0, walletSol - reserve);
   const dynamic    = deployable * pct;
-  const result     = Math.min(ceil, Math.max(floor, dynamic));
-  return parseFloat(result.toFixed(2));
+  const result     = Math.min(ceil, Math.max(floor, dynamic)) * convictionMultiplier;
+  return parseFloat(Math.min(ceil, Math.max(floor, result)).toFixed(2));
 }
 
 /**
