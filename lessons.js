@@ -117,6 +117,15 @@ export async function recordPerformance(perf) {
     recorded_at: new Date().toISOString(),
   };
 
+  // Attach signal snapshot for Darwinian weight learning
+  try {
+    const { getTrackedPosition } = await import("./state.js");
+    const tracked = getTrackedPosition(perf.position);
+    if (tracked?.signal_snapshot) {
+      entry.signal_snapshot = tracked.signal_snapshot;
+    }
+  } catch { /* non-critical */ }
+
   data.performance.push(entry);
 
   // Derive and store a lesson

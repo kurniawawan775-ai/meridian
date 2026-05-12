@@ -7,6 +7,7 @@ import { confirmIndicatorPreset } from "./chart-indicators.js";
 import { getAgentMeridianBase, getAgentMeridianHeaders } from "./agent-meridian.js";
 import { computeConvictionScore } from "../conviction-scorer.js";
 import { getSignalWeights } from "../signal-weights.js";
+import { stageSignals } from "../signal-tracker.js";
 
 const DATAPI_JUP = "https://datapi.jup.ag/v1";
 
@@ -734,6 +735,24 @@ export async function getTopCandidates({ limit = 10 } = {}) {
   // Attach conviction scores to each eligible candidate
   for (const candidate of eligible) {
     candidate.conviction_score = computeConvictionScore(candidate);
+  }
+
+  // Stage signals for Darwinian weight tracking
+  for (const candidate of eligible) {
+    if (candidate.pool) {
+      stageSignals(candidate.pool, {
+        organic_score: candidate.organic_score ?? null,
+        fee_tvl_ratio: Number(candidate.fee_active_tvl_ratio || 0),
+        volume: Number(candidate.volume_window || 0),
+        mcap: candidate.mcap ?? null,
+        holder_count: candidate.holders ?? null,
+        smart_wallets_present: !!(candidate.kol_in_clusters || candidate.smart_money_buy),
+        narrative_quality: null,
+        study_win_rate: null,
+        hive_consensus: null,
+        volatility: Number(candidate.volatility || 0),
+      });
+    }
   }
 
   return {
