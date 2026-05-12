@@ -82,6 +82,22 @@ function saveWeights(data) {
   }
 }
 
+// ─── Cached Weight Getter ────────────────────────────────────────
+
+let _cachedWeights = null;
+let _cachedWeightsAt = 0;
+const WEIGHTS_CACHE_TTL = 60_000;
+
+export function getSignalWeights() {
+  if (_cachedWeights && Date.now() - _cachedWeightsAt < WEIGHTS_CACHE_TTL) {
+    return _cachedWeights;
+  }
+  const data = loadWeights();
+  _cachedWeights = data.weights || {};
+  _cachedWeightsAt = Date.now();
+  return _cachedWeights;
+}
+
 // ─── Core Algorithm ──────────────────────────────────────────────
 
 /**

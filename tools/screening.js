@@ -6,6 +6,7 @@ import { isBaseMintOnCooldown, isPoolOnCooldown } from "../pool-memory.js";
 import { confirmIndicatorPreset } from "./chart-indicators.js";
 import { getAgentMeridianBase, getAgentMeridianHeaders } from "./agent-meridian.js";
 import { computeConvictionScore } from "../conviction-scorer.js";
+import { getSignalWeights } from "../signal-weights.js";
 
 const DATAPI_JUP = "https://datapi.jup.ag/v1";
 
@@ -32,11 +33,41 @@ function normalizeSymbol(symbol) {
 }
 
 function scoreCandidate(pool) {
+  let weights;
+  try {
+    weights = getSignalWeights();
+  } catch {
+    weights = {};
+  }
+  const w = (name) => weights[name] ?? 1.0;
+
   const feeTvl = Number(pool.fee_active_tvl_ratio || 0);
   const organic = Number(pool.organic_score || 0);
   const volume = Number(pool.volume_window || 0);
   const holders = Number(pool.holders || 0);
-  return feeTvl * 1000 + organic * 10 + volume / 100 + holders / 100;
+  const volumeChange = Number(pool.volume_change_pct || 0);
+  const feeChange = Number(pool.fee_change_pct || 0);
+
+  // Base score with signal weights
+  let score = 0;
+  score += feeTvl * w("fee_tvl_ratio") * 500;
+  score += organic * w("organic_score") * 8;
+  score += (volume / 1000) * w("volume") * 5;
+  score += (holders / 200) * w("holder_count") * 3;
+
+  // Momentum bonuses/penalties
+  if (volumeChange > 0) score += volumeChange * 2;
+  else score += volumeChange * 0.5; // penalize declining volume less heavily
+
+  if (feeChange > 0) score += feeChange * 1.5;
+  else score += feeChange * 0.3;
+
+  // Risk penalties
+  if (pool.is_pvp) score *= 0.7;
+  if (Number(pool.bundle_pct || 0) > 20) score *= 0.85;
+  if (volumeChange < -30) score *= 0.75;
+
+  return score;
 }
 
 function numeric(value) {
