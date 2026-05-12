@@ -68,6 +68,7 @@ export function trackPosition({
   organic_score,
   initial_value_usd,
   signal_snapshot = null,
+  entry_volume = null,
 }) {
   const state = load();
   state.positions[position] = {
@@ -86,6 +87,7 @@ export function trackPosition({
     organic_score,
     initial_value_usd,
     signal_snapshot: signal_snapshot || null,
+    entry_volume: entry_volume,
     deployed_at: new Date().toISOString(),
     out_of_range_since: null,
     last_claim_at: null,
@@ -406,6 +408,20 @@ export function updatePnlAndCheckExits(position_address, positionData, mgmtConfi
       action: "STOP_LOSS",
       reason: `Stop loss: PnL ${currentPnlPct.toFixed(2)}% <= ${mgmtConfig.stopLossPct}%`,
     };
+  }
+
+  // ── Volume decay ───────────────────────────────────────────────
+  if (pos.entry_volume != null && pos.entry_volume > 0 && positionData.current_volume != null) {
+    const volumeDecayPct = ((positionData.current_volume - pos.entry_volume) / pos.entry_volume) * 100;
+    const decayThreshold = mgmtConfig.volumeDecayThresholdPct ?? -60;
+    const decayMinAge = mgmtConfig.volumeDecayMinAgeMinutes ?? 30;
+    const ageMinutes = positionData.age_minutes ?? 0;
+    if (volumeDecayPct < decayThreshold && ageMinutes >= decayMinAge) {
+      return {
+        action: "VOLUME_DECAY",
+        reason: `Volume collapsed ${volumeDecayPct.toFixed(0)}% from entry (threshold: ${decayThreshold}%). Entry volume: ${pos.entry_volume}, current: ${positionData.current_volume}`,
+      };
+    }
   }
 
   // ── Trailing TP ────────────────────────────────────────────────
