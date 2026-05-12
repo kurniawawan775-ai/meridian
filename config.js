@@ -119,6 +119,15 @@ export const config = {
     pnlSanityMaxDiffPct:   u.pnlSanityMaxDiffPct   ?? 5,    // max allowed diff between reported and derived pnl % before ignoring a tick
     // SOL mode — positions, PnL, and balances reported in SOL instead of USD
     solMode:               u.solMode               ?? false,
+    // Volume decay detection
+    volumeDecayThresholdPct:  u.volumeDecayThresholdPct  ?? -60,
+    volumeDecayMinAgeMinutes: u.volumeDecayMinAgeMinutes ?? 30,
+    // Conviction-based dynamic sizing
+    convictionSizing: {
+      enabled:       u.convictionSizingEnabled   ?? true,
+      minMultiplier: u.convictionMinMultiplier    ?? 0.5,
+      maxMultiplier: u.convictionMaxMultiplier    ?? 1.5,
+    },
   },
 
   // ─── Strategy Mapping ───────────────────

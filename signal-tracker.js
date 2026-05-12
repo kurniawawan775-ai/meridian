@@ -27,3 +27,20 @@ export function stageSignals(poolAddress, signals) {
     }
   }
 }
+
+/**
+ * Retrieve staged signals for a pool address.
+ * Returns null if not found or expired.
+ * @param {string} poolAddress
+ * @returns {object|null}
+ */
+export function getStagedSignals(poolAddress) {
+  const entry = _staged.get(poolAddress);
+  if (!entry) return null;
+  if (Date.now() - entry.staged_at > STAGE_TTL_MS) {
+    _staged.delete(poolAddress);
+    return null;
+  }
+  const { staged_at, ...signals } = entry;
+  return signals;
+}
