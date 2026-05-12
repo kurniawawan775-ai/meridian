@@ -411,6 +411,9 @@ export function updatePnlAndCheckExits(position_address, positionData, mgmtConfi
   }
 
   // ── Volume decay ───────────────────────────────────────────────
+  // Volume decay check (fires only when management provides current_volume from a pool detail fetch).
+  // In practice, the LLM management agent handles volume decay via get_pool_detail calls.
+  // This deterministic path serves as a safety net if volume data is piped in from future management improvements.
   if (pos.entry_volume != null && pos.entry_volume > 0 && positionData.current_volume != null) {
     const volumeDecayPct = ((positionData.current_volume - pos.entry_volume) / pos.entry_volume) * 100;
     const decayThreshold = mgmtConfig.volumeDecayThresholdPct ?? -60;

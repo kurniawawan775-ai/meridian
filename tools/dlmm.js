@@ -545,19 +545,23 @@ export async function deployPosition({
     throw new Error("Invalid deploy amount: provide a positive amount_y/amount_sol.");
   }
 
+  // Fetch staged signals early so conviction scoring can use screening data
+  const stagedSignals = getStagedSignals(pool_address);
+
   // Apply conviction-based position sizing multiplier
   let convictionScore = null;
   if (config.management.convictionSizing?.enabled) {
     const candidateData = {
       fee_active_tvl_ratio: fee_tvl_ratio,
       organic_score,
-      volatility: normalizedVolatility,
-      smart_wallets_present: false,
-      holders: 0,
-      volume_window: 0,
-      tvl: 0,
+      smart_wallets_present: stagedSignals?.smart_wallets_present ?? false,
+      holders: stagedSignals?.holder_count ?? 0,
+      volume_window: stagedSignals?.volume ?? 0,
+      tvl: 0, // TVL is not in staged signals; leave at 0
       pool: pool_address,
       is_pvp: false,
+      is_wash: false,
+      is_rugpull: false,
     };
     convictionScore = computeConvictionScore(candidateData);
     const multiplier = computeConvictionMultiplier(convictionScore, config.management.convictionSizing);
@@ -710,7 +714,6 @@ export async function deployPosition({
 
       const positionAddress = matching?.position || null;
       if (positionAddress) {
-        const signalSnapshot = getStagedSignals(pool_address);
         trackPosition({
           position: positionAddress,
           pool: pool_address,
@@ -725,7 +728,7 @@ export async function deployPosition({
           amount_x: finalAmountX,
           active_bin: activeBin.binId,
           initial_value_usd,
-          signal_snapshot: signalSnapshot,
+          signal_snapshot: stagedSignals,
           entry_volume: entry_volume ?? null,
         });
       }
@@ -847,7 +850,6 @@ export async function deployPosition({
     log("deploy", `SUCCESS — ${txHashes.length} tx(s): ${txHashes[0]}`);
 
     _positionsCacheAt = 0;
-    const signalSnapshot = getStagedSignals(pool_address);
     trackPosition({
       position: newPosition.publicKey.toString(),
       pool: pool_address,
@@ -862,7 +864,7 @@ export async function deployPosition({
       amount_x: finalAmountX,
       active_bin: activeBin.binId,
       initial_value_usd,
-      signal_snapshot: signalSnapshot,
+      signal_snapshot: stagedSignals,
       entry_volume: entry_volume ?? null,
     });
 
